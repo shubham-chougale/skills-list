@@ -4,6 +4,9 @@ import os from 'node:os';
 
 export const PERSONAL_DIR = path.join(os.homedir(), '.claude', 'skills');
 
+const MAX_SKILL_BYTES = 256 * 1024;
+const SKILL_NAME_PATTERN = /^[a-z0-9-]+$/;
+
 // Minimal frontmatter parser: handles key: value, quoted values, and >/| block scalars.
 export function parseFrontmatter(text) {
   const m = text.replace(/^\uFEFF/, '').match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
@@ -62,4 +65,64 @@ export async function listSkills(projectDir) {
 export async function findSkill(name, scope, projectDir) {
   const all = await listSkills(projectDir);
   return all.find((s) => s.name === name && (!scope || s.scope === scope)) || null;
+}
+
+// Save a SKILL.md file into the personal or project skills directory.
+// All validation happens before any filesystem mutation.
+export async function saveSkill({ content, scope, projectDir, personalBaseDir, overwrite } = {}) {
+  if (typeof content !== 'string') {
+    throw new Error('Invalid content: SKILL.md content must be a UTF-8 string');
+  }
+
+  const byteLength = Buffer.byteLength(content, 'utf8');
+  if (byteLength > MAX_SKILL_BYTES) {
+    throw new Error(`SKILL.md must not exceed 256 KB (got ${byteLength} bytes)`);
+  }
+
+  const { data } = parseFrontmatter(content);
+  const name = typeof data.name === 'string' ? data.name.trim() : '';
+  if (!name) {
+    throw new Error('Invalid frontmatter: a skill name is required');
+  }
+  if (!SKILL_NAME_PATTERN.test(name)) {
+    throw new Error(`Invalid skill name "${name}": use only lowercase letters, digits, and hyphens`);
+  }
+
+  const resolvedScope = scope == null ? 'personal' : scope;
+  if (resolvedScope !== 'personal' && resolvedScope !== 'project') {
+    throw new Error(`Invalid scope "${resolvedScope}": expected "personal" or "project"`);
+  }
+
+  let root;
+  if (resolvedScope === 'project') {
+    if (typeof projectDir !== 'string' || !projectDir.trim() || !path.isAbsolute(projectDir)) {
+      throw new Error('Invalid projectDir: project scope requires an absolute project directory path');
+    }
+    root = path.join(projectDir, '.claude', 'skills');
+  } else {
+    if (personalBaseDir != null && typeof personalBaseDir !== 'string') {
+      throw new Error('Invalid personalBaseDir: expected a directory path string');
+    }
+    root = personalBaseDir == null ? PERSONAL_DIR : path.join(personalBaseDir, '.claude', 'skills');
+  }
+
+  const dir = path.join(root, name);
+  const target = path.join(dir, 'SKILL.md');
+
+  if (overwrite !== true) {
+    let exists = false;
+    try {
+      await fs.stat(target);
+      exists = true;
+    } catch (err) {
+      if (err.code !== 'ENOENT') throw err;
+    }
+    if (exists) {
+      throw new Error(`Skill "${name}" already exists at ${target}`);
+    }
+  }
+
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(target, content, 'utf8');
+  return { name, scope: resolvedScope };
 }
