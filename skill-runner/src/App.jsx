@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { getJson, renderMarkdown, splitFrontmatter } from './api.js';
 import FolderPicker from './FolderPicker.jsx';
 import RunPanel from './RunPanel.jsx';
+import UploadSkill from './UploadSkill.jsx';
 
 export default function App() {
   const [info, setInfo] = useState(null);
@@ -13,6 +14,8 @@ export default function App() {
   const [tab, setTab] = useState('skill');
   const [doc, setDoc] = useState(null);
   const [picking, setPicking] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
 
@@ -21,7 +24,7 @@ export default function App() {
     getJson('/api/skills' + (project ? `?project=${encodeURIComponent(project)}` : ''))
       .then((j) => { setSkills(j.skills); setErr(''); })
       .catch((e) => { setErr(e.message); setSkills([]); });
-  }, [project]);
+  }, [project, reload]);
   useEffect(() => { project ? localStorage.setItem('project', project) : localStorage.removeItem('project'); }, [project]);
 
   useEffect(() => {
@@ -69,6 +72,7 @@ export default function App() {
             <button key={f} className={filter === f ? 'on' : ''} onClick={() => setFilter(f)}>{f} <i>{counts[f]}</i></button>
           ))}
         </div>
+        <button className="btn" onClick={() => setUploading(true)}>⬆ Upload skill</button>
       </div>
 
       {err && <p className="error">{err}</p>}
@@ -117,6 +121,8 @@ export default function App() {
           </aside>
         </>
       )}
+
+      {uploading && <UploadSkill project={project} onClose={() => setUploading(false)} onDone={() => { setUploading(false); setReload((n) => n + 1); }} />}
 
       {picking && <FolderPicker start={project || info?.home} title="Choose project folder (its .claude/skills will be read)" onPick={(p) => { setProject(p); setPicking(false); }} onClose={() => setPicking(false)} />}
     </div>
