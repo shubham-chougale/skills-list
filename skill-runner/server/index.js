@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { listSkills, findSkill } from './skills.js';
+import { listSkills, findSkill, saveSkill } from './skills.js';
 import { resolveClaude, buildArgs, startRun, stopRun, DEFAULT_TOOLS, OPTIONAL_TOOLS } from './runner.js';
 
 const PORT = 4317;
@@ -51,6 +51,22 @@ async function handleApi(req, res, url) {
     if (proj) { projectDir = await checkDir(proj); if (!projectDir) return send(res, 400, { error: 'Project folder not found' }); }
     const skills = (await listSkills(projectDir)).map(({ file, ...s }) => s);
     return send(res, 200, { skills });
+  }
+
+  if (route === 'POST /api/skills/upload') {
+    const b = await readJson(req);
+    const scope = b.scope == null ? 'personal' : b.scope;
+    let projectDir = null;
+    if (scope === 'project') {
+      projectDir = await checkDir(b.project ?? b.projectDir);
+      if (!projectDir) return send(res, 400, { error: 'Project folder not found' });
+    }
+    try {
+      const saved = await saveSkill({ content: b.content, scope, projectDir, overwrite: b.overwrite === true });
+      return send(res, 200, { name: saved.name, scope: saved.scope });
+    } catch (e) {
+      return send(res, 400, { error: e.message || 'Could not save skill' });
+    }
   }
 
   if (route === 'GET /api/skill') {
